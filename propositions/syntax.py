@@ -104,11 +104,11 @@ class Formula:
 
     @memoized_parameterless_method
     def __repr__(self) -> str:
-        """Computes the string representation of the current formula.
-
-        Returns:
-            The standard string representation of the current formula.
-        """
+        if is_variable(self.root) or is_constant(self.root):
+            return self.root
+        if is_unary(self.root):
+            return self.root + repr(self.first)
+        return '(' + repr(self.first) + self.root + repr(self.second) + ')'
         # Task 1.1
 
     def __eq__(self, other: object) -> bool:
@@ -140,86 +140,126 @@ class Formula:
 
     @memoized_parameterless_method
     def variables(self) -> Set[str]:
-        """Finds all variable names in the current formula.
+        if is_variable(self.root):
+            return {self.root}
+        result = set()
+        if hasattr(self, 'first') and self.first is not None:
+            result |= self.first.variables()
+        if hasattr(self, 'second') and self.second is not None:
+            result |= self.second.variables()
+        return result
 
-        Returns:
-            A set of all variable names used in the current formula.
-        """
         # Task 1.2
 
     @memoized_parameterless_method
     def operators(self) -> Set[str]:
-        """Finds all operators in the current formula.
+        result = set()
+        if is_constant(self.root) or is_unary(self.root) or is_binary(self.root):
+            result.add(self.root)
+        if hasattr(self, 'first') and self.first is not None:
+            result |= self.first.operators()
+        if hasattr(self, 'second') and self.second is not None:
+            result |= self.second.operators()
+        return result
 
-        Returns:
-            A set of all operators (including ``'T'`` and ``'F'``) used in the
-            current formula.
-        """
         # Task 1.3
         
     @staticmethod
     def _parse_prefix(string: str) -> Tuple[Union[Formula, None], str]:
-        """Parses a prefix of the given string into a formula.
+        if string == '':
+            return None, 'unexpected end of input'
 
-        Parameters:
-            string: string to parse.
+        c = string[0]
 
-        Returns:
-            A pair of the parsed formula and the unparsed suffix of the string.
-            If the given string has as a prefix a variable name (e.g.,
-            ``'x12'``) or a unary operator followed by a variable name, then the
-            parsed prefix will include that entire variable name (and not just a
-            part of it, such as ``'x1'``). If no prefix of the given string is a
-            valid standard string representation of a formula then returned pair
-            should be of ``None`` and an error message, where the error message
-            is a string with some human-readable content.
-        """
+        if is_variable(c):
+            i = 1
+            while i < len(string) and string[i].isdigit():
+                i += 1
+            return Formula(string[:i]), string[i:]
+
+        if is_constant(c):
+            return Formula(c), string[1:]
+
+        if is_unary(c):
+            sub, rest = Formula._parse_prefix(string[1:])
+            if sub is None:
+                return None, rest
+            return Formula('~', sub), rest
+
+        if c == '(':
+            left, rest = Formula._parse_prefix(string[1:])
+            if left is None:
+                return None, rest
+
+            op = None
+            for candidate in ('->', '&', '|'):
+                if rest.startswith(candidate):
+                    op = candidate
+                    rest = rest[len(candidate):]
+                    break
+            if op is None:
+                return None, 'expected operator'
+
+            right, rest = Formula._parse_prefix(rest)
+            if right is None:
+                return None, rest
+
+            if not rest.startswith(')'):
+                return None, 'missing closing parenthesis'
+
+            return Formula(op, left, right), rest[1:]
+
+        return None, 'invalid start'
+
         # Task 1.4
 
     @staticmethod
     def is_formula(string: str) -> bool:
-        """Checks if the given string is a valid representation of a formula.
+        parsed, rest = Formula._parse_prefix(string)
+        return parsed is not None and rest == ''
 
-        Parameters:
-            string: string to check.
-
-        Returns:
-            ``True`` if the given string is a valid standard string
-            representation of a formula, ``False`` otherwise.
-        """
         # Task 1.5
         
     @staticmethod
     def parse(string: str) -> Formula:
-        """Parses the given valid string representation into a formula.
-
-        Parameters:
-            string: string to parse.
-
-        Returns:
-            A formula whose standard string representation is the given string.
-        """
         assert Formula.is_formula(string)
+        parsed, rest = Formula._parse_prefix(string)
+        return parsed
+
         # Task 1.6
 
     def polish(self) -> str:
-        """Computes the polish notation representation of the current formula.
+        if is_variable(self.root) or is_constant(self.root):
+            return self.root
+        if is_unary(self.root):
+            return self.root + self.first.polish()
+        return self.root + self.first.polish() + self.second.polish()
 
-        Returns:
-            The polish notation representation of the current formula.
-        """
         # Optional Task 1.7
 
     @staticmethod
     def parse_polish(string: str) -> Formula:
-        """Parses the given polish notation representation into a formula.
+        def parse_at(i):
+            c = string[i]
+            if is_variable(c) or is_constant(c):
+                j = i + 1
+                while j < len(string) and string[j].isdigit():
+                    j += 1
+                return Formula(string[i:j]), j
+            if is_unary(c):
+                sub, nxt = parse_at(i + 1)
+                return Formula('~', sub), nxt
+            if is_binary(c):
+                left, nxt1 = parse_at(i + 1)
+                right, nxt2 = parse_at(nxt1)
+                return Formula(c, left, right), nxt2
+            raise ValueError('invalid polish formula')
 
-        Parameters:
-            string: string to parse.
+        result, pos = parse_at(0)
+        if pos != len(string):
+            raise ValueError('extra characters after polish formula')
+        return result
 
-        Returns:
-            A formula whose polish notation representation is the given string.
-        """
         # Optional Task 1.8
 
     def substitute_variables(self, substitution_map: Mapping[str, Formula]) -> \
